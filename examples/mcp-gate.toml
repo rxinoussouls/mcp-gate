@@ -1,0 +1,46 @@
+[gate]
+hud_bind = "127.0.0.1:4770"
+db_path = "mcp-gate.db"
+approval_timeout_secs = 120
+max_restart_backoff_secs = 15
+disable_hud = false
+
+[folding]
+enabled = true
+max_inline_bytes = 8192
+chunk_bytes = 3072
+strip_base64_blobs = true
+min_base64_chars = 2048
+
+[firewall]
+default_action = "allow"
+block_rug_pulls = true
+block_critical_poisoning = true
+
+[[firewall.rules]]
+name = "deny-secret-paths"
+server = "*"
+tool = "*"
+action = "deny"
+arg_regex = '(?i)(\.ssh[/\\]id_|aws_secret_access_key|/etc/shadow|ntds\.dit)'
+reason = "Blocked access to credential path"
+
+[[firewall.rules]]
+name = "ask-destructive-tools"
+server = "*"
+tool = "*delete*|*drop*|*remove*|*destroy*|*kill*|*exec*|*shell*|*run_command*|*write*|*push*"
+action = "ask"
+reason = "Write, shell, or destructive tool requires approval in the HUD"
+
+[servers.filesystem]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
+enabled = true
+
+[servers.github]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-github"]
+enabled = false
+
+[servers.github.env]
+GITHUB_PERSONAL_ACCESS_TOKEN = "ghp_replace_with_your_token"

@@ -1,0 +1,13 @@
+target/
+*.db
+*.db-wal
+*.db-shm
+agy-mcp-gate.toml
+my-mcp-gate.toml
+examples/*.db*
+examples/demo.toml
+ARCHITECTURE.md
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--MCP_GATE_TOKEN_META-->
+<title>mcp-gate</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --surface: #11141a;
+    --surface-2: #161b23;
+    --surface-hover: #1b222c;
+    --border: #232a36;
+    --border-strong: #333e4f;
+    --text: #e6edf3;
+    --text-dim: #9aa4b2;
+    --text-muted: #687385;
+    --emerald: #10b981;
+    --emerald-bg: rgba(16, 185, 129, 0.12);
+    --emerald-border: rgba(16, 185, 129, 0.35);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.12);
+    --amber-border: rgba(245, 158, 11, 0.42);
+    --crimson: #ef4444;
+    --crimson-bg: rgba(239, 68, 68, 0.12);
+    --crimson-border: rgba(239, 68, 68, 0.42);
+    --sky: #38bdf8;
+    --sky-bg: rgba(56, 189, 248, 0.12);
+    --sky-border: rgba(56, 189, 248, 0.35);
+    --slate-bg: rgba(148, 163, 184, 0.1);
+    --slate-border: rgba(148, 163, 184, 0.25);
+    --mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --radius: 8px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    max-width: 1520px;
+    margin: 0 auto;
+    padding: 16px 20px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Header */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-mark {
+    width: 10px;
+    height: 24px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, var(--emerald), var(--sky));
+  }
+
+  .brand-title {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--text);
+  }
+
+  .brand-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-family: var(--mono);
+  }
+
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .sse-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-dim);
+  }
+
+  .sse-badge.live {
+    color: var(--emerald);
+    background: var(--emerald-bg);
+    border-color: var(--emerald-border);
+  }
+
+  .sse-badge.reconnecting {
+    color: var(--amber);
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+  }
+
+  .sse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .sse-badge.live .sse-dot {
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+
+  .sync-time {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  /* Buttons */
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: #4b5970;
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn-emerald {
+    background: var(--emerald-bg);
+    border-color: var(--emerald-border);
+    color: #34d399;
+  }
+  .btn-emerald:hover:not(:disabled) {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: var(--emerald);
+  }
+
+  .btn-crimson {
+    background: var(--crimson-bg);
+    border-color: var(--crimson-border);
+    color: #f87171;
+  }
+  .btn-crimson:hover:not(:disabled) {
+    background: rgba(239, 68, 68, 0.22);
+    border-color: var(--crimson);
+  }
+
+  .btn-amber {
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+    color: #fbbf24;
+  }
+  .btn-amber:hover:not(:disabled) {
+    background: rgba(245, 158, 11, 0.22);
+    border-color: var(--amber);
+  }
+
+  .btn-sm {
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+
+  /* KPI Strip */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .kpi-card.alert-active {
+    border-color: var(--amber-border);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.06), var(--surface));
+  }
+
+  .kpi-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .kpi-value {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .kpi-sub {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .progress-track {
+    width: 100%;
+    height: 6px;
+    background: #1d2430;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--emerald), var(--sky));
+    border-radius: 999px;
+    transition: width 250ms ease;
+    width: 0%;
+  }
+
+  /* Panels */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .panel.pending-hot {
+    border-color: var(--amber-border);
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.16);
+  }
+
+  .panel.pending-critical {
+    border-color: var(--crimson-border);
+    box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.2);
+  }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    flex-wrap: wrap;
+  }
+
+  .panel-title {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-body {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .panel-body.no-pad {
+    padding: 0;
+  }
+
+  /* Pills & Badges */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    border: 1px solid var(--slate-border);
+    background: var(--slate-bg);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  .pill-emerald { color: #34d399; background: var(--emerald-bg); border-color: var(--emerald-border); }
+  .pill-amber   { color: #fbbf24; background: var(--amber-bg);   border-color: var(--amber-border); }
+  .pill-crimson { color: #f87171; background: var(--crimson-bg); border-color: var(--crimson-border); }
+  .pill-sky     { color: #7dd3fc; background: var(--sky-bg);     border-color: var(--sky-border); }
+
+  .pill-link {
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .pill-link:hover {
+    background: rgba(56, 189, 248, 0.24);
+    border-color: var(--sky);
+  }
+
+  /* Pending Approvals */
+  .approval-card {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    border-radius: 6px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .approval-card.is-rug {
+    border-color: var(--crimson-border);
+    background: rgba(239, 68, 68, 0.05);
+  }
+
+  .approval-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .tool-id {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .tool-id .sep {
+    color: var(--text-muted);
+    margin: 0 2px;
+  }
+
+  .approval-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .approval-reason {
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+
+  .alert-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .alert-item {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    background: rgba(0, 0, 0, 0.22);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 5px 8px;
+    flex-wrap: wrap;
+  }
+
+  .code-block {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    background: #090b0e;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 11px;
+    color: #c9d1d9;
+    overflow-x: auto;
+    max-height: 220px;
+    white-space: pre;
+  }
+
+  /* Main Workspace Grid */
+  .main-grid {
+    display: grid;
+    grid-template-columns: minmax(310px, 380px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .col-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  /* Upstream Servers */
+  .server-row {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .server-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .server-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .server-cmd {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .server-err {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #fca5a5;
+    background: var(--crimson-bg);
+    border: 1px solid var(--crimson-border);
+    border-radius: 4px;
+    padding: 5px 8px;
+    word-break: break-word;
+  }
+
+  .quarantine-row {
+    border: 1px solid var(--crimson-border);
+    background: rgba(239, 68, 68, 0.05);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  /* Audit Table */
+  .filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .input {
+    background: #0b0e13;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 5px 9px;
+    outline: none;
+  }
+
+  .input:focus {
+    border-color: var(--sky);
+  }
+
+  .filter-bar .input {
+    min-width: 210px;
+  }
+
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  th {
+    text-align: left;
+    padding: 7px 8px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    background: #131720;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 7px 8px;
+    border-bottom: 1px solid #1a202b;
+    vertical-align: top;
+    color: var(--text-dim);
+  }
+
+  tr:hover td {
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .td-tool {
+    color: var(--text);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .td-reason {
+    font-family: var(--sans);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .empty-state {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    padding: 14px 4px;
+    text-align: center;
+  }
+
+  /* Folded list item */
+  .folded-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  /* Modal / Drawer for FTS5 Inspector */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 7, 10, 0.78);
+    backdrop-filter: blur(3px);
+    display: none;
+    justify-content: flex-end;
+    z-index: 1000;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .drawer {
+    width: min(760px, 96vw);
+    height: 100%;
+    background: var(--surface);
+    border-left: 1px solid var(--border-strong);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .drawer-header {
+    padding: 14px 18px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .drawer-meta {
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    background: #0e1117;
+  }
+
+  .drawer-search {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+  }
+
+  .drawer-search .input {
+    flex: 1;
+    padding: 7px 11px;
+    font-size: 12px;
+  }
+
+  .drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 18px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .chunk-card {
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    background: #0c0f14;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .chunk-head {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 10px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .chunk-content {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #d0d7de;
+  }
+
+  mark.hl {
+    background: rgba(245, 158, 11, 0.28);
+    color: #fde68a;
+    border-radius: 2px;
+    padding: 0 2px;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 9px 13px;
+    border-radius: 6px;
+    z-index: 1200;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity 150ms ease, transform 150ms ease;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  @media (max-width: 1120px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .main-grid { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 600px) {
+    .kpi-grid { grid-template-columns: 1fr; }
+    .app { padding: 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"></div>
+      <div>
+        <div class="brand-title">MCP-GATE</div>
+        <div class="brand-sub">stdio proxy &middot; schema firewall &middot; FTS5 fold store</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="sse-badge" class="sse-badge reconnecting"><span class="sse-dot"></span><span id="sse-text">CONNECTING</span></span>
+      <span id="sync-time" class="sync-time">synced: --</span>
+      <button id="btn-refresh" class="btn" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <section class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">
+        <span>Turn-1 Schemas</span>
+        <span id="kpi-savings-pill" class="pill pill-emerald">0.0% saved</span>
+      </div>
+      <div id="kpi-tokens" class="kpi-value">0 &rarr; 0 tok</div>
+      <div class="progress-track"><div id="kpi-savings-bar" class="progress-fill"></div></div>
+      <div id="kpi-schema-bytes" class="kpi-sub">0 B raw &rarr; 0 B gate schema</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-label">
+        <span>Folded Context Saved</span>
+        <span id="kpi-folded-count" class="pill pill-sky">0 payloads</span>
+      </div>
+      <div id="kpi-folded-bytes" class="kpi-value">0 B</div>
+      <div id="kpi-folded-tokens" class="kpi-sub">~0 tokens kept out of active context</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-label">
+        <span>Upstreams</span>
+        <span id="kpi-meta-tools" class="pill">4 meta-tools</span>
+      </div>
+      <div id="kpi-fleet" class="kpi-value">0 srv / 0 tools</div>
+      <div id="kpi-fleet-sub" class="kpi-sub">0 ready &middot; 0 quarantined</div>
+    </div>
+
+    <div id="kpi-fw-card" class="kpi-card">
+      <div class="kpi-label">
+        <span>Firewall</span>
+        <span id="kpi-pending-pill" class="pill">0 pending</span>
+      </div>
+      <div id="kpi-calls" class="kpi-value">0 blocked / 0</div>
+      <div id="kpi-fw-sub" class="kpi-sub">SHA-256 pins and policy rules</div>
+    </div>
+  </section>
+
+  <section id="pending-panel" class="panel">
+    <div class="panel-header">
+      <div class="panel-title">
+        <span>Pending Approvals</span>
+        <span id="pending-count-pill" class="pill">0</span>
+      </div>
+      <span class="sync-time">Calls paused by ask rules</span>
+    </div>
+    <div id="pending-body" class="panel-body">
+      <div class="empty-state">No pending approvals.</div>
+    </div>
+  </section>
+
+  <main class="main-grid">
+    <div class="col-stack">
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>Upstream Servers</span>
+            <span id="servers-count-pill" class="pill">0</span>
+          </div>
+        </div>
+        <div id="servers-body" class="panel-body">
+          <div class="empty-state">No upstream servers configured.</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>Quarantined &amp; Flagged Tools</span>
+            <span id="quarantine-count-pill" class="pill">0</span>
+          </div>
+        </div>
+        <div id="quarantine-body" class="panel-body">
+          <div class="empty-state">No quarantined or flagged tools.</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>Folded Payloads (FTS5)</span>
+            <span id="folded-list-pill" class="pill">0</span>
+          </div>
+        </div>
+        <div id="folded-body" class="panel-body">
+          <div class="empty-state">No large responses folded yet.</div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span>Audit Log</span>
+          <span id="audit-count-pill" class="pill">0</span>
+        </div>
+        <div class="filter-bar">
+          <input id="audit-search" class="input" type="search" placeholder="Filter server, tool, reason...">
+          <select id="audit-decision" class="input" aria-label="Decision filter">
+            <option value="">All decisions</option>
+            <option value="allowed">allowed</option>
+            <option value="approved">approved</option>
+            <option value="denied">denied</option>
+            <option value="timed_out">timed_out</option>
+            <option value="error">error</option>
+          </select>
+        </div>
+      </div>
+      <div class="panel-body no-pad">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Server :: Tool</th>
+                <th>Decision</th>
+                <th>Latency</th>
+                <th>Bytes (Raw &rarr; Ret)</th>
+                <th>Fold ID</th>
+                <th>Reason / Alerts</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody">
+              <tr><td colspan="7" class="empty-state">No tool calls recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- FTS5 Folded Context Inspector Drawer -->
+<div id="fold-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <div class="drawer">
+    <div class="drawer-header">
+      <div>
+        <div id="drawer-title" class="brand-title">FOLDED OUTPUT</div>
+        <div id="drawer-sub" class="brand-sub">--</div>
+      </div>
+      <button id="drawer-close" class="btn" type="button">Close [Esc]</button>
+    </div>
+    <div id="drawer-meta" class="drawer-meta"></div>
+    <div class="drawer-search">
+      <input id="drawer-query" class="input" type="search" placeholder="FTS5 query...">
+      <button id="drawer-search-btn" class="btn btn-emerald" type="button">Search</button>
+      <button id="drawer-clear-btn" class="btn" type="button">Clear</button>
+    </div>
+    <div id="drawer-body" class="drawer-body">
+      <div class="empty-state">Select a fold_id to inspect chunks.</div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const authToken = document
+    .querySelector('meta[name="mcp-gate-token"]')
+    ?.getAttribute('content') || '';
+
+  const state = {
+    data: null,
+    activeFoldId: null,
+    foldReqSeq: 0,
+    foldAbort: null,
+    refreshTimer: null,
+    searchTimer: null,
+    toastTimer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function fmtNum(n) {
+    return (Number(n) || 0).toLocaleString('en-US');
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '--';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso).slice(11, 19) || String(iso);
+    return d.toLocaleTimeString('en-GB', { hour12: false });
+  }
+
+  function severityClass(sev) {
+    const s = String(sev || '').toLowerCase();
+    if (s === 'critical') return 'pill-crimson';
+    if (s === 'high') return 'pill-amber';
+    if (s === 'medium') return 'pill-sky';
+    return '';
+  }
+
+  function decisionClass(dec) {
+    const d = String(dec || '').toLowerCase();
+    if (d === 'allowed' || d === 'allow' || d === 'approved') return 'pill-emerald';
+    if (d === 'denied' || d === 'deny' || d === 'error' || d === 'blocked') return 'pill-crimson';
+    if (d === 'timed_out' || d === 'timeout' || d === 'ask') return 'pill-amber';
+    return '';
+  }
+
+  function statusClass(status) {
+    const s = String(status || '').toLowerCase();
+    if (s === 'ready') return 'pill-emerald';
+    if (s === 'error') return 'pill-crimson';
+    if (s === 'starting' || s === 'restarting') return 'pill-amber';
+    return '';
+  }
+
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  async function apiJson(url, options = {}) {
+    const headers = {
+      'Accept': 'application/json',
+      ...(options.headers || {}),
+    };
+    if (authToken) {
+      headers['X-MCP-Gate-Token'] = authToken;
+    }
+    const res = await fetch(url, {
+      ...options,
+      headers,
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch (_) {}
+    if (!res.ok) {
+      throw new Error((json && json.error) || `HTTP ${res.status}`);
+    }
+    return json;
+  }
+
+  function renderKpis(data) {
+    const m = data.metrics || {};
+    const servers = data.servers || [];
+    const folded = data.folded || [];
+
+    const pct = Number(m.est_turn1_savings_pct || 0);
+    $('kpi-savings-pill').textContent = `${pct.toFixed(1)}% saved`;
+    $('kpi-tokens').innerHTML = `${fmtNum(m.est_turn1_tokens_raw)} &rarr; ${fmtNum(m.est_turn1_tokens_gate)} tok`;
+    $('kpi-savings-bar').style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    $('kpi-schema-bytes').innerHTML = `${fmtBytes(m.raw_schema_bytes)} raw &rarr; ${fmtBytes(m.meta_schema_bytes)} gate schema`;
+
+    const savedBytes = Number(m.total_folded_bytes_saved || 0);
+    $('kpi-folded-bytes').textContent = fmtBytes(savedBytes);
+    $('kpi-folded-count').textContent = `${folded.length} stored`;
+    $('kpi-folded-tokens').textContent = `~${fmtNum(Math.ceil(savedBytes / 4))} tokens kept out of active context`;
+
+    const readyCount = servers.filter((s) => s.status === 'ready').length;
+    const quarCount = servers.reduce((acc, s) => acc + (Number(s.quarantined_tools) || 0), 0);
+    $('kpi-meta-tools').textContent = `${m.exposed_meta_tools || 4} meta-tools`;
+    $('kpi-fleet').textContent = `${m.upstream_servers || 0} srv / ${m.total_upstream_tools || 0} tools`;
+    $('kpi-fleet-sub').textContent = `${readyCount} ready \u00b7 ${quarCount} quarantined`;
+
+    const pendingCount = Number(m.pending_approvals || 0);
+    $('kpi-calls').textContent = `${fmtNum(m.blocked_calls)} blocked / ${fmtNum(m.total_calls)}`;
+    const pendingPill = $('kpi-pending-pill');
+    pendingPill.textContent = `${pendingCount} pending`;
+    pendingPill.className = `pill ${pendingCount > 0 ? 'pill-amber' : ''}`;
+    $('kpi-fw-card').classList.toggle('alert-active', pendingCount > 0);
+  }
+
+  function renderPending(pending) {
+    const panel = $('pending-panel');
+    const body = $('pending-body');
+    const countPill = $('pending-count-pill');
+
+    countPill.textContent = String(pending.length);
+    countPill.className = `pill ${pending.length > 0 ? 'pill-amber' : ''}`;
+
+    const hasRug = pending.some((p) => p.rug_pull);
+    panel.classList.toggle('pending-hot', pending.length > 0 && !hasRug);
+    panel.classList.toggle('pending-critical', hasRug);
+
+    if (!pending.length) {
+      body.innerHTML = '<div class="empty-state">No pending approvals.</div>';
+      return;
+    }
+
+    body.innerHTML = pending.map((p) => {
+      const alertsHtml = (p.alerts && p.alerts.length)
+        ? `<div class="alert-list">${p.alerts.map((a) => `
+            <div class="alert-item">
+              <span class="pill ${severityClass(a.severity)}">${escapeHtml(String(a.severity).toUpperCase())}</span>
+              <strong>${escapeHtml(a.rule)}</strong>
+              <span>${escapeHtml(a.location)}</span>
+              <span>&mdash; ${escapeHtml(a.detail)}</span>
+            </div>`).join('')}</div>`
+        : '';
+
+      let prettyArgs = '{}';
+      try { prettyArgs = JSON.stringify(p.arguments ?? {}, null, 2); } catch (_) { prettyArgs = String(p.arguments); }
+
+      return `
+        <div class="approval-card ${p.rug_pull ? 'is-rug' : ''}">
+          <div class="approval-top">
+            <div>
+              <span class="tool-id">${escapeHtml(p.server)}<span class="sep">::</span>${escapeHtml(p.tool)}</span>
+              ${p.rug_pull ? '<span class="pill pill-crimson">RUG PULL</span>' : ''}
+              <span class="sync-time" style="margin-left:8px;">${escapeHtml(fmtTime(p.created_at))}</span>
+            </div>
+            <div class="approval-actions">
+              <button class="btn btn-emerald" data-action="approve" data-id="${escapeHtml(p.id)}">Approve</button>
+              <button class="btn btn-crimson" data-action="deny" data-id="${escapeHtml(p.id)}">Deny</button>
+            </div>
+          </div>
+          <div class="approval-reason">${escapeHtml(p.reason)}</div>
+          ${alertsHtml}
+          <pre class="code-block">${escapeHtml(prettyArgs)}</pre>
+        </div>`;
+    }).join('');
+  }
+
+  function renderServers(servers) {
+    const body = $('servers-body');
+    $('servers-count-pill').textContent = String(servers.length);
+
+    if (!servers.length) {
+      body.innerHTML = '<div class="empty-state">No upstream servers configured in mcp-gate.toml.</div>';
+      return;
+    }
+
+    body.innerHTML = servers.map((s) => `
+      <div class="server-row">
+        <div class="server-head">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <span class="tool-id">${escapeHtml(s.name)}</span>
+            <span class="pill ${statusClass(s.status)}">${escapeHtml(s.status)}</span>
+            ${s.quarantined_tools > 0 ? `<span class="pill pill-crimson">${s.quarantined_tools} quarantined</span>` : ''}
+          </div>
+          <button class="btn btn-sm" data-action="restart" data-server="${escapeHtml(s.name)}">Restart</button>
+        </div>
+        <div class="server-cmd" title="${escapeHtml(s.command)}">${escapeHtml(s.command)}</div>
+        <div class="server-meta">
+          <span>tools: ${fmtNum(s.tool_count)}</span>
+          <span>schema: ${fmtBytes(s.raw_schema_bytes)}</span>
+          <span>restarts: ${fmtNum(s.restart_count)}</span>
+        </div>
+        ${s.last_error ? `<div class="server-err">${escapeHtml(s.last_error)}</div>` : ''}
+      </div>`).join('');
+  }
+
+  function renderQuarantine(tools) {
+    const flagged = tools.filter((t) => t.rug_pull_detected || (t.poisoning_flags && t.poisoning_flags.length > 0));
+    const pill = $('quarantine-count-pill');
+    pill.textContent = String(flagged.length);
+    pill.className = `pill ${flagged.length > 0 ? 'pill-crimson' : 'pill-emerald'}`;
+
+    const body = $('quarantine-body');
+    if (!flagged.length) {
+      body.innerHTML = '<div class="empty-state">No quarantined or flagged tools.</div>';
+      return;
+    }
+
+    body.innerHTML = flagged.map((t) => {
+      const hashShort = String(t.schema_hash || '').slice(0, 12);
+      const flagsHtml = (t.poisoning_flags || []).map((a) => `
+        <div class="alert-item">
+          <span class="pill ${severityClass(a.severity)}">${escapeHtml(String(a.severity).toUpperCase())}</span>
+          <strong>${escapeHtml(a.rule)}</strong>
+          <span>${escapeHtml(a.detail)}</span>
+        </div>`).join('');
+
+      return `
+        <div class="quarantine-row">
+          <div class="server-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="tool-id">${escapeHtml(t.server)}<span class="sep">::</span>${escapeHtml(t.name)}</span>
+              ${t.rug_pull_detected ? '<span class="pill pill-crimson">RUG PULL</span>' : ''}
+              <span class="pill">sha256:${escapeHtml(hashShort)}</span>
+            </div>
+            ${t.rug_pull_detected
+              ? `<button class="btn btn-amber btn-sm" data-action="repin" data-server="${escapeHtml(t.server)}" data-tool="${escapeHtml(t.name)}">Re-Pin Schema</button>`
+              : ''}
+          </div>
+          ${flagsHtml ? `<div class="alert-list">${flagsHtml}</div>` : ''}
+        </div>`;
+    }).join('');
+  }
+
+  function renderFoldedList(folded) {
+    $('folded-list-pill').textContent = String(folded.length);
+    const body = $('folded-body');
+    if (!folded.length) {
+      body.innerHTML = '<div class="empty-state">No large responses folded yet.</div>';
+      return;
+    }
+
+    body.innerHTML = folded.slice(0, 12).map((f) => `
+      <div class="folded-row">
+        <div style="min-width:0;">
+          <button class="pill pill-sky pill-link" data-action="open-fold" data-fold="${escapeHtml(f.fold_id)}">${escapeHtml(f.fold_id)}</button>
+          <span style="margin-left:6px;color:var(--text);">${escapeHtml(f.server)}::${escapeHtml(f.tool)}</span>
+        </div>
+        <div style="color:var(--text-muted);white-space:nowrap;">
+          ${fmtBytes(f.raw_bytes)} &middot; ${f.chunk_count} ch${f.stripped_blobs ? ` &middot; ${f.stripped_blobs} blobs` : ''}
+        </div>
+      </div>`).join('');
+  }
+
+  function renderAudit(audit) {
+    const q = ($('audit-search').value || '').trim().toLowerCase();
+    const decFilter = ($('audit-decision').value || '').toLowerCase();
+
+    const filtered = audit.filter((e) => {
+      if (decFilter && String(e.decision || '').toLowerCase() !== decFilter) return false;
+      if (!q) return true;
+      const hay = `${e.server}::${e.tool} ${e.decision} ${e.reason} ${e.fold_id || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    $('audit-count-pill').textContent = `${filtered.length}/${audit.length}`;
+    const tbody = $('audit-tbody');
+    if (!filtered.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No matching audit entries.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = filtered.map((e) => {
+      let alertCount = 0;
+      try {
+        const parsed = JSON.parse(e.alerts_json || '[]');
+        if (Array.isArray(parsed)) alertCount = parsed.length;
+      } catch (_) {}
+
+      const foldCell = e.fold_id
+        ? `<button class="pill pill-sky pill-link" data-action="open-fold" data-fold="${escapeHtml(e.fold_id)}">${escapeHtml(e.fold_id)}</button>`
+        : '<span style="color:var(--text-muted);">-</span>';
+
+      return `
+        <tr>
+          <td style="white-space:nowrap;color:var(--text-muted);">${escapeHtml(fmtTime(e.timestamp))}</td>
+          <td class="td-tool">${escapeHtml(e.server)}<span style="color:var(--text-muted);">::</span>${escapeHtml(e.tool)}</td>
+          <td><span class="pill ${decisionClass(e.decision)}">${escapeHtml(e.decision)}</span></td>
+          <td style="white-space:nowrap;">${fmtNum(e.duration_ms)} ms</td>
+          <td style="white-space:nowrap;">${fmtBytes(e.raw_response_bytes)} &rarr; ${fmtBytes(e.returned_bytes)}</td>
+          <td>${foldCell}</td>
+          <td>
+            <div style="display:flex;align-items:center;gap:6px;">
+              ${alertCount > 0 ? `<span class="pill pill-amber">${alertCount} alert${alertCount > 1 ? 's' : ''}</span>` : ''}
+              <span class="td-reason" title="${escapeHtml(e.reason)}">${escapeHtml(e.reason)}</span>
+            </div>
+          </td>
+        </tr>`;
+    }).join('');
+  }
+
+  function renderAll(data) {
+    state.data = data;
+    renderKpis(data);
+    renderPending(data.pending || []);
+    renderServers(data.servers || []);
+    renderQuarantine(data.tools || []);
+    renderFoldedList(data.folded || []);
+    renderAudit(data.audit || []);
+    $('sync-time').textContent = `synced: ${fmtTime(new Date().toISOString())}`;
+  }
+
+  async function refreshState() {
+    try {
+      const data = await apiJson('/api/state');
+      renderAll(data);
+    } catch (err) {
+      showToast(`Sync failed: ${err.message}`);
+    }
+  }
+
+  function scheduleRefresh() {
+    if (state.refreshTimer) return;
+    state.refreshTimer = setTimeout(() => {
+      state.refreshTimer = null;
+      refreshState();
+    }, 120);
+  }
+
+  function highlightMatches(rawText, query) {
+    const text = String(rawText ?? '');
+    const terms = (query || '')
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2)
+      .slice(0, 8);
+    if (!terms.length) return escapeHtml(text);
+
+    const pattern = terms
+      .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('|');
+    let re;
+    try {
+      re = new RegExp(pattern, 'gi');
+    } catch (_) {
+      return escapeHtml(text);
+    }
+
+    let out = '';
+    let lastIdx = 0;
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      if (match[0].length === 0) {
+        re.lastIndex++;
+        continue;
+      }
+      if (match.index > lastIdx) {
+        out += escapeHtml(text.slice(lastIdx, match.index));
+      }
+      out += `<mark class="hl">${escapeHtml(match[0])}</mark>`;
+      lastIdx = match.index + match[0].length;
+    }
+    if (lastIdx < text.length) {
+      out += escapeHtml(text.slice(lastIdx));
+    }
+    return out;
+  }
+
+  async function loadFolded(foldId, query = '') {
+    if (state.foldAbort) {
+      state.foldAbort.abort();
+    }
+    const controller = new AbortController();
+    state.foldAbort = controller;
+    const reqSeq = ++state.foldReqSeq;
+
+    state.activeFoldId = foldId;
+    $('fold-modal').classList.add('open');
+    $('drawer-title').textContent = `FOLD // ${foldId}`;
+    $('drawer-body').innerHTML = '<div class="empty-state">Querying SQLite FTS5...</div>';
+
+    const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    try {
+      const res = await apiJson(`/api/folded/${encodeURIComponent(foldId)}${qs}`, {
+        signal: controller.signal,
+      });
+      if (reqSeq !== state.foldReqSeq || state.activeFoldId !== foldId) return;
+
+      const p = res.payload || {};
+      const chunks = res.chunks || [];
+
+      $('drawer-sub').textContent = `${p.server || '?'}::${p.tool || '?'} \u00b7 created ${fmtTime(p.created_at)}`;
+      $('drawer-meta').innerHTML = `
+        <span>raw: <strong>${fmtBytes(p.raw_bytes)}</strong></span>
+        <span>preview: <strong>${fmtBytes(p.preview_bytes)}</strong></span>
+        <span>chunks: <strong>${fmtNum(p.chunk_count)}</strong></span>
+        <span>stripped blobs: <strong>${fmtNum(p.stripped_blobs)}</strong></span>
+        <span>matches shown: <strong>${fmtNum(chunks.length)}</strong></span>`;
+
+      if (!chunks.length) {
+        $('drawer-body').innerHTML = query.trim()
+          ? `<div class="empty-state">No FTS5 chunks matched "${escapeHtml(query.trim())}".</div>`
+          : '<div class="empty-state">No chunks stored for this payload.</div>';
+        return;
+      }
+
+      $('drawer-body').innerHTML = chunks.map((c) => `
+        <div class="chunk-card">
+          <div class="chunk-head">
+            <span>chunk #${fmtNum(c.chunk_index)}</span>
+            <span>offset ${fmtNum(c.byte_offset)} B &middot; ${fmtBytes((c.content || '').length)}</span>
+          </div>
+          <div class="chunk-content">${highlightMatches(c.content || '', query)}</div>
+        </div>`).join('');
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (reqSeq !== state.foldReqSeq) return;
+      $('drawer-body').innerHTML = `<div class="server-err">Failed to load folded payload: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  function closeDrawer() {
+    if (state.foldAbort) {
+      state.foldAbort.abort();
+      state.foldAbort = null;
+    }
+    state.foldReqSeq++;
+    $('fold-modal').classList.remove('open');
+    state.activeFoldId = null;
+  }
+
+  function connectSse() {
+    const badge = $('sse-badge');
+    const text = $('sse-text');
+    const eventsUrl = authToken
+      ? `/api/events?token=${encodeURIComponent(authToken)}`
+      : '/api/events';
+    const es = new EventSource(eventsUrl);
+
+    es.onopen = () => {
+      badge.className = 'sse-badge live';
+      text.textContent = 'LIVE';
+      scheduleRefresh();
+    };
+
+    es.onmessage = () => {
+      scheduleRefresh();
+    };
+
+    es.onerror = () => {
+      badge.className = 'sse-badge reconnecting';
+      text.textContent = 'RECONNECTING';
+    };
+  }
+
+  // Event delegation for action buttons
+  document.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('[data-action]');
+    if (!btn) return;
+
+    const action = btn.dataset.action;
+    if (action === 'open-fold') {
+      $('drawer-query').value = '';
+      loadFolded(btn.dataset.fold, '');
+      return;
+    }
+
+    btn.disabled = true;
+    try {
+      if (action === 'approve' || action === 'deny') {
+        const id = btn.dataset.id;
+        const res = await apiJson(`/api/approvals/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+        showToast(res.ok ? `Request ${action === 'approve' ? 'approved' : 'denied'}` : 'Approval already resolved');
+        await refreshState();
+      } else if (action === 'restart') {
+        const srv = btn.dataset.server;
+        const health = await apiJson(`/api/servers/${encodeURIComponent(srv)}/restart`, { method: 'POST' });
+        showToast(`Server '${srv}' status: ${health.status}`);
+        await refreshState();
+      } else if (action === 'repin') {
+        const srv = btn.dataset.server;
+        const tool = btn.dataset.tool;
+        const res = await apiJson(
+          `/api/pins/${encodeURIComponent(srv)}/${encodeURIComponent(tool)}/approve`,
+          { method: 'POST' }
+        );
+        showToast(res.ok ? `Re-pinned ${srv}::${tool}` : `Could not re-pin ${srv}::${tool}`);
+        await refreshState();
+      }
+    } catch (err) {
+      showToast(`Action failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btn-refresh').addEventListener('click', () => refreshState());
+  $('audit-search').addEventListener('input', () => state.data && renderAudit(state.data.audit || []));
+  $('audit-decision').addEventListener('change', () => state.data && renderAudit(state.data.audit || []));
+
+  $('drawer-close').addEventListener('click', closeDrawer);
+  $('fold-modal').addEventListener('click', (ev) => {
+    if (ev.target === $('fold-modal')) closeDrawer();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && state.activeFoldId) closeDrawer();
+  });
+
+  $('drawer-search-btn').addEventListener('click', () => {
+    if (state.activeFoldId) loadFolded(state.activeFoldId, $('drawer-query').value);
+  });
+  $('drawer-clear-btn').addEventListener('click', () => {
+    $('drawer-query').value = '';
+    if (state.activeFoldId) loadFolded(state.activeFoldId, '');
+  });
+  $('drawer-query').addEventListener('input', () => {
+    if (!state.activeFoldId) return;
+    clearTimeout(state.searchTimer);
+    state.searchTimer = setTimeout(() => {
+      if (state.activeFoldId) loadFolded(state.activeFoldId, $('drawer-query').value);
+    }, 180);
+  });
+  $('drawer-query').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && state.activeFoldId) {
+      clearTimeout(state.searchTimer);
+      loadFolded(state.activeFoldId, $('drawer-query').value);
+    }
+  });
+
+  refreshState();
+  connectSse();
+})();
+</script>
+</body>
+</html>
