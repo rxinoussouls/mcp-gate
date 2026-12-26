@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use axum::body::Bytes;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -84,8 +85,17 @@ pub fn build_router(state: Arc<HudState>) -> Router {
             require_api_auth,
         ));
 
+    let mcp_router =
+        Router::new()
+            .route("/mcp", post(post_mcp))
+            .layer(middleware::from_fn_with_state(
+                Arc::clone(&state),
+                require_mcp_auth,
+            ));
+
     Router::new()
         .route("/", get(get_index))
+        .merge(mcp_router)
         .nest("/api", api_router)
         .layer(middleware::from_fn(require_loopback_host))
         .with_state(state)
@@ -229,6 +239,86 @@ async fn require_api_auth(
     }
 
     next.run(req).await
+}
+
+async fn require_mcp_auth(
+    State(state): State<Arc<HudState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    // Native local MCP clients omit Origin and talk over loopback Host directly.
+    // Any browser request carrying Origin must come from loopback AND present the session token.
+    if let Some(origin_val) = req.headers().get(header::ORIGIN) {
+        let origin_ok = origin_val.to_str().ok().is_some_and(is_loopback_origin);
+        if !origin_ok {
+            return forbidden_json();
+        }
+        let expected = state.auth_token.as_bytes();
+        let header_token = req
+            .headers()
+            .get(AUTH_HEADER_NAME)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim);
+        let authorized = header_token.is_some_and(|tok| constant_time_eq(tok.as_bytes(), expected));
+        if !authorized {
+            return forbidden_json();
+        }
+    }
+
+    next.run(req).await
+}
+
+async fn post_mcp(State(state): State<Arc<HudState>>, body: Bytes) -> Response {
+    let payload: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": {
+                        "code": -32700,
+                        "message": format!("parse error: {err}")
+                    }
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    if let Value::Array(items) = payload {
+        if items.is_empty() {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": {
+                        "code": -32600,
+                        "message": "invalid request: empty batch"
+                    }
+                })),
+            )
+                .into_response();
+        }
+        let mut responses = Vec::new();
+        for item in items {
+            if let Some(resp) = state.server.handle_jsonrpc(item).await {
+                responses.push(resp);
+            }
+        }
+        return if responses.is_empty() {
+            StatusCode::ACCEPTED.into_response()
+        } else {
+            (StatusCode::OK, Json(Value::Array(responses))).into_response()
+        };
+    }
+
+    match state.server.handle_jsonrpc(payload).await {
+        Some(resp) => (StatusCode::OK, Json(resp)).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    }
 }
 
 fn escape_html_attr(input: &str) -> String {

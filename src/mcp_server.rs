@@ -730,14 +730,24 @@ impl McpGateServer {
             let Some(obj) = entry.as_object() else {
                 continue;
             };
-            let Some(command) = obj
+            let url = obj
+                .get("url")
+                .or_else(|| obj.get("serverUrl"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string());
+
+            let command = obj
                 .get("command")
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-            else {
+                .map(|s| s.to_string());
+
+            if url.is_none() && command.is_none() {
                 continue;
-            };
+            }
 
             let args: Vec<String> = obj
                 .get("args")
@@ -765,6 +775,18 @@ impl McpGateServer {
                 }
             }
 
+            let mut headers = BTreeMap::new();
+            if let Some(headers_obj) = obj.get("headers").and_then(|v| v.as_object()) {
+                for (k, v) in headers_obj {
+                    let val = match v {
+                        Value::String(s) => s.clone(),
+                        Value::Null => continue,
+                        other => other.to_string(),
+                    };
+                    headers.insert(k.clone(), val);
+                }
+            }
+
             let cwd = obj
                 .get("cwd")
                 .and_then(|v| v.as_str())
@@ -780,10 +802,12 @@ impl McpGateServer {
             cfg.servers.insert(
                 name.clone(),
                 UpstreamServerConfig {
-                    command: command.to_string(),
+                    command: command.unwrap_or_default(),
                     args,
                     env,
                     cwd,
+                    url,
+                    headers,
                     enabled: !disabled,
                 },
             );
@@ -920,6 +944,13 @@ mod tests {
                   "command": "python",
                   "args": ["srv.py"],
                   "disabled": true
+                },
+                "render": {
+                  "url": "https://mcp.render.com/mcp",
+                  "headers": { "Authorization": "Bearer rnd_secret" }
+                },
+                "cloudflare": {
+                  "serverUrl": "https://docs.mcp.cloudflare.com/mcp"
                 }
               }
             }"#,
@@ -927,10 +958,10 @@ mod tests {
         .expect("write json");
 
         let count = McpGateServer::import_mcp_json(&in_json, &out_toml).expect("import");
-        assert_eq!(count, 2);
+        assert_eq!(count, 4);
 
         let loaded = GateConfig::load(&out_toml).expect("load toml");
-        assert_eq!(loaded.servers.len(), 2);
+        assert_eq!(loaded.servers.len(), 4);
         assert!(loaded.servers["filesystem"].enabled);
         assert_eq!(loaded.servers["filesystem"].command, "npx");
         assert_eq!(
@@ -941,6 +972,22 @@ mod tests {
             Some("production")
         );
         assert!(!loaded.servers["disabled_one"].enabled);
+        assert_eq!(
+            loaded.servers["render"].url.as_deref(),
+            Some("https://mcp.render.com/mcp")
+        );
+        assert!(loaded.servers["render"].command.is_empty());
+        assert_eq!(
+            loaded.servers["render"]
+                .headers
+                .get("Authorization")
+                .map(String::as_str),
+            Some("Bearer rnd_secret")
+        );
+        assert_eq!(
+            loaded.servers["cloudflare"].url.as_deref(),
+            Some("https://docs.mcp.cloudflare.com/mcp")
+        );
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
@@ -25,6 +26,7 @@ const SHUTDOWN_WAIT_TIMEOUT: Duration = Duration::from_secs(2);
 const REPLY_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const RAPID_RESTART_WINDOW: Duration = Duration::from_secs(10);
 const MAX_TOOL_LIST_PAGES: usize = 100;
+const MCP_SESSION_HEADER: &str = "mcp-session-id";
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -217,21 +219,7 @@ impl ChildTransport {
                             continue;
                         };
 
-                        let outcome =
-                            if let Some(err_obj) = parsed.get("error").filter(|v| !v.is_null()) {
-                                let code = err_obj
-                                    .get("code")
-                                    .and_then(|v| v.as_i64())
-                                    .unwrap_or(-32603);
-                                let message = err_obj
-                                    .get("message")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("unknown upstream JSON-RPC error")
-                                    .to_string();
-                                Err(RpcError::JsonRpc { code, message })
-                            } else {
-                                Ok(parsed.get("result").cloned().unwrap_or(Value::Null))
-                            };
+                        let outcome = parse_rpc_outcome(&parsed);
 
                         let _ = tx.send(outcome);
                     }
@@ -423,6 +411,438 @@ impl ChildTransport {
     }
 }
 
+struct HttpTransport {
+    server_name: String,
+    url: String,
+    client: reqwest::Client,
+    headers: HeaderMap,
+    session_id: StdRwLock<Option<String>>,
+    next_id: AtomicU64,
+    closed: AtomicBool,
+}
+
+impl HttpTransport {
+    fn new(server_name: &str, cfg: &UpstreamServerConfig) -> Result<Arc<Self>> {
+        let raw_url = cfg
+            .normalized_url()
+            .ok_or_else(|| anyhow!("missing 'url' for HTTP upstream '{}'", server_name))?;
+        let parsed_url = reqwest::Url::parse(raw_url)
+            .with_context(|| format!("invalid URL '{}' for upstream '{}'", raw_url, server_name))?;
+        if !matches!(parsed_url.scheme(), "http" | "https") || parsed_url.host_str().is_none() {
+            return Err(anyhow!(
+                "upstream '{}' url must use http:// or https:// with a valid host: '{}'",
+                server_name,
+                raw_url
+            ));
+        }
+
+        let mut headers = HeaderMap::new();
+        for (key, value) in &cfg.headers {
+            let name = HeaderName::from_bytes(key.trim().as_bytes()).with_context(|| {
+                format!(
+                    "invalid HTTP header name '{}' for upstream '{}'",
+                    key, server_name
+                )
+            })?;
+            let val = HeaderValue::from_str(value).with_context(|| {
+                format!(
+                    "invalid HTTP header value for '{}' on upstream '{}'",
+                    key, server_name
+                )
+            })?;
+            headers.insert(name, val);
+        }
+
+        let client = reqwest::Client::builder()
+            .build()
+            .with_context(|| format!("failed creating HTTP client for '{}'", server_name))?;
+
+        Ok(Arc::new(Self {
+            server_name: server_name.to_string(),
+            url: parsed_url.to_string(),
+            client,
+            headers,
+            session_id: StdRwLock::new(None),
+            next_id: AtomicU64::new(1),
+            closed: AtomicBool::new(false),
+        }))
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    fn current_session_id(&self) -> Option<String> {
+        read_rwlock(&self.session_id).clone()
+    }
+
+    fn update_session_id(&self, resp_headers: &HeaderMap) {
+        if let Some(sid) = resp_headers
+            .get(MCP_SESSION_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let mut slot = write_rwlock(&self.session_id);
+            *slot = Some(sid.to_string());
+        }
+    }
+
+    fn build_post(&self, timeout: Duration) -> (reqwest::RequestBuilder, bool) {
+        let mut req = self
+            .client
+            .post(&self.url)
+            .headers(self.headers.clone())
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json, text/event-stream")
+            .timeout(timeout);
+
+        let had_session = if let Some(sid) = self.current_session_id() {
+            req = req.header(MCP_SESSION_HEADER, sid);
+            true
+        } else {
+            false
+        };
+        (req, had_session)
+    }
+
+    async fn send_request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> std::result::Result<Value, RpcError> {
+        if self.is_closed() {
+            return Err(RpcError::Transport(format!(
+                "upstream '{}' HTTP transport is closed",
+                self.server_name
+            )));
+        }
+
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let payload = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+
+        let (req, had_session) = self.build_post(timeout);
+        let resp = req.json(&payload).send().await.map_err(|err| {
+            if err.is_timeout() {
+                RpcError::Timeout(timeout.as_secs())
+            } else {
+                RpcError::Transport(format!(
+                    "HTTP POST '{}' to upstream '{}' failed: {}",
+                    method, self.server_name, err
+                ))
+            }
+        })?;
+
+        self.update_session_id(resp.headers());
+
+        let status = resp.status();
+        let content_type = resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+
+        let body = resp.text().await.map_err(|err| {
+            RpcError::Transport(format!(
+                "failed reading HTTP response body from upstream '{}': {}",
+                self.server_name, err
+            ))
+        })?;
+
+        if !status.is_success() {
+            if status == reqwest::StatusCode::NOT_FOUND && had_session {
+                self.closed.store(true, Ordering::Release);
+            }
+            let snippet: String = body.trim().chars().take(240).collect();
+            return Err(RpcError::Transport(format!(
+                "upstream '{}' returned HTTP {}{}",
+                self.server_name,
+                status.as_u16(),
+                if snippet.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {snippet}")
+                }
+            )));
+        }
+
+        let msg = if content_type.contains("text/event-stream") {
+            parse_sse_jsonrpc_response(&body, id)?
+        } else {
+            let parsed: Value = serde_json::from_str(body.trim()).map_err(|err| {
+                RpcError::Transport(format!(
+                    "upstream '{}' returned invalid JSON for '{}': {}",
+                    self.server_name, method, err
+                ))
+            })?;
+            extract_jsonrpc_response(parsed, id).ok_or_else(|| {
+                RpcError::Transport(format!(
+                    "upstream '{}' JSON response did not match request id {}",
+                    self.server_name, id
+                ))
+            })?
+        };
+
+        parse_rpc_outcome(&msg)
+    }
+
+    async fn send_notification(
+        &self,
+        method: &str,
+        params: Option<Value>,
+    ) -> std::result::Result<(), RpcError> {
+        if self.is_closed() {
+            return Err(RpcError::Transport(format!(
+                "upstream '{}' HTTP transport is closed",
+                self.server_name
+            )));
+        }
+
+        let payload = match params {
+            Some(p) => json!({
+                "jsonrpc": "2.0",
+                "method": method,
+                "params": p,
+            }),
+            None => json!({
+                "jsonrpc": "2.0",
+                "method": method,
+            }),
+        };
+
+        let (req, _) = self.build_post(HANDSHAKE_TIMEOUT);
+        let resp = req.json(&payload).send().await.map_err(|err| {
+            if err.is_timeout() {
+                RpcError::Timeout(HANDSHAKE_TIMEOUT.as_secs())
+            } else {
+                RpcError::Transport(format!(
+                    "HTTP notification '{}' to upstream '{}' failed: {}",
+                    method, self.server_name, err
+                ))
+            }
+        })?;
+
+        self.update_session_id(resp.headers());
+
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            let snippet: String = body.trim().chars().take(240).collect();
+            return Err(RpcError::Transport(format!(
+                "upstream '{}' rejected notification '{}' with HTTP {}{}",
+                self.server_name,
+                method,
+                status.as_u16(),
+                if snippet.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {snippet}")
+                }
+            )));
+        }
+
+        Ok(())
+    }
+
+    async fn shutdown(&self) {
+        self.closed.store(true, Ordering::Release);
+        let sid = {
+            let mut slot = write_rwlock(&self.session_id);
+            slot.take()
+        };
+        if let Some(session_id) = sid {
+            let _ = self
+                .client
+                .delete(&self.url)
+                .headers(self.headers.clone())
+                .header(MCP_SESSION_HEADER, session_id)
+                .timeout(SHUTDOWN_WAIT_TIMEOUT)
+                .send()
+                .await;
+        }
+    }
+}
+
+enum UpstreamTransport {
+    Stdio(Arc<ChildTransport>),
+    Http(Arc<HttpTransport>),
+}
+
+impl UpstreamTransport {
+    fn is_closed(&self) -> bool {
+        match self {
+            Self::Stdio(t) => t.is_closed(),
+            Self::Http(t) => t.is_closed(),
+        }
+    }
+
+    async fn send_request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> std::result::Result<Value, RpcError> {
+        match self {
+            Self::Stdio(t) => t.send_request(method, params, timeout).await,
+            Self::Http(t) => t.send_request(method, params, timeout).await,
+        }
+    }
+
+    async fn send_notification(
+        &self,
+        method: &str,
+        params: Option<Value>,
+    ) -> std::result::Result<(), RpcError> {
+        match self {
+            Self::Stdio(t) => t.send_notification(method, params).await,
+            Self::Http(t) => t.send_notification(method, params).await,
+        }
+    }
+
+    async fn shutdown(&self) {
+        match self {
+            Self::Stdio(t) => t.shutdown().await,
+            Self::Http(t) => t.shutdown().await,
+        }
+    }
+}
+
+fn parse_rpc_outcome(parsed: &Value) -> RpcResult {
+    if let Some(err_obj) = parsed.get("error").filter(|v| !v.is_null()) {
+        let code = err_obj
+            .get("code")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(-32603);
+        let message = err_obj
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown upstream JSON-RPC error")
+            .to_string();
+        Err(RpcError::JsonRpc { code, message })
+    } else {
+        Ok(parsed.get("result").cloned().unwrap_or(Value::Null))
+    }
+}
+
+fn matches_rpc_id(val: &Value, expected_id: u64) -> bool {
+    val.get("id")
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+        })
+        .is_some_and(|id| id == expected_id)
+}
+
+fn extract_jsonrpc_response(parsed: Value, expected_id: u64) -> Option<Value> {
+    match parsed {
+        Value::Array(items) => {
+            let mut fallback_error = None;
+            for item in items {
+                let Some(obj) = item.as_object() else {
+                    continue;
+                };
+                if obj.contains_key("method")
+                    && !obj.contains_key("result")
+                    && !obj.contains_key("error")
+                {
+                    continue;
+                }
+                if matches_rpc_id(&item, expected_id) {
+                    return Some(item);
+                }
+                if fallback_error.is_none()
+                    && obj.get("error").is_some_and(|v| !v.is_null())
+                    && obj.get("id").is_none_or(Value::is_null)
+                {
+                    fallback_error = Some(item);
+                }
+            }
+            fallback_error
+        }
+        Value::Object(ref obj) => {
+            if obj.contains_key("method")
+                && !obj.contains_key("result")
+                && !obj.contains_key("error")
+            {
+                return None;
+            }
+            if matches_rpc_id(&parsed, expected_id) {
+                return Some(parsed);
+            }
+            if obj.get("error").is_some_and(|v| !v.is_null())
+                && obj.get("id").is_none_or(Value::is_null)
+            {
+                return Some(parsed);
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn parse_sse_jsonrpc_response(
+    body: &str,
+    expected_id: u64,
+) -> std::result::Result<Value, RpcError> {
+    let mut data_lines: Vec<&str> = Vec::new();
+    let mut fallback_error: Option<Value> = None;
+
+    let mut try_flush = |lines: &mut Vec<&str>| -> Option<Value> {
+        if lines.is_empty() {
+            return None;
+        }
+        let joined = lines.join("\n");
+        lines.clear();
+        let trimmed = joined.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let parsed: Value = serde_json::from_str(trimmed).ok()?;
+        let matched = extract_jsonrpc_response(parsed, expected_id)?;
+        if matches_rpc_id(&matched, expected_id) {
+            Some(matched)
+        } else {
+            if fallback_error.is_none() {
+                fallback_error = Some(matched);
+            }
+            None
+        }
+    };
+
+    for raw_line in body.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.is_empty() {
+            if let Some(found) = try_flush(&mut data_lines) {
+                return Ok(found);
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("data:") {
+            let payload = rest.strip_prefix(' ').unwrap_or(rest);
+            data_lines.push(payload);
+        }
+    }
+
+    if let Some(found) = try_flush(&mut data_lines) {
+        return Ok(found);
+    }
+
+    if let Some(err_msg) = fallback_error {
+        return Ok(err_msg);
+    }
+
+    Err(RpcError::Transport(format!(
+        "SSE response contained no JSON-RPC message matching id {expected_id}"
+    )))
+}
+
 #[derive(Debug, Clone)]
 struct ServerSnapshot {
     status: String,
@@ -454,7 +874,7 @@ struct ManagedServer {
     name: String,
     config: UpstreamServerConfig,
     lifecycle: AsyncMutex<()>,
-    transport: AsyncRwLock<Option<Arc<ChildTransport>>>,
+    transport: AsyncRwLock<Option<Arc<UpstreamTransport>>>,
     state: StdRwLock<ServerSnapshot>,
 }
 
@@ -483,7 +903,7 @@ impl ManagedServer {
 
     fn health(&self) -> UpstreamHealth {
         let snap = read_rwlock(&self.state);
-        snap.to_health(&self.name, &self.config.command)
+        snap.to_health(&self.name, self.config.display_target())
     }
 
     fn tools(&self) -> Vec<UpstreamTool> {
@@ -550,7 +970,7 @@ impl UpstreamManager {
         &self,
         managed: &Arc<ManagedServer>,
         increment_restart: bool,
-        failed_transport: Option<&Arc<ChildTransport>>,
+        failed_transport: Option<&Arc<UpstreamTransport>>,
     ) -> Result<UpstreamHealth> {
         let _guard = managed.lifecycle.lock().await;
 
@@ -617,7 +1037,7 @@ impl UpstreamManager {
                     snap.tools = tools;
                     snap.last_error = None;
                     snap.last_connected_at = Some(Instant::now());
-                    snap.to_health(&managed.name, &managed.config.command)
+                    snap.to_health(&managed.name, managed.config.display_target())
                 };
                 info!(
                     server = %managed.name,
@@ -638,7 +1058,7 @@ impl UpstreamManager {
                     snap.status = "error".to_string();
                     snap.last_error = Some(err_msg.clone());
                     snap.last_connected_at = None;
-                    snap.to_health(&managed.name, &managed.config.command)
+                    snap.to_health(&managed.name, managed.config.display_target())
                 };
                 let _ = self.events_tx.send(HudEvent::ServerStateChanged {
                     health: health.clone(),
@@ -652,15 +1072,30 @@ impl UpstreamManager {
         &self,
         server_name: &str,
         cfg: &UpstreamServerConfig,
-    ) -> Result<(Arc<ChildTransport>, Vec<UpstreamTool>)> {
-        let transport = ChildTransport::spawn(server_name, cfg)?;
+    ) -> Result<(Arc<UpstreamTransport>, Vec<UpstreamTool>)> {
+        let transport = if cfg.is_http() {
+            Arc::new(UpstreamTransport::Http(HttpTransport::new(
+                server_name,
+                cfg,
+            )?))
+        } else if !cfg.command.trim().is_empty() {
+            Arc::new(UpstreamTransport::Stdio(ChildTransport::spawn(
+                server_name,
+                cfg,
+            )?))
+        } else {
+            return Err(anyhow!(
+                "upstream server '{}' must define either 'command' or 'url'",
+                server_name
+            ));
+        };
 
         let init_params = json!({
             "protocolVersion": "2024-11-05",
             "capabilities": {},
             "clientInfo": {
                 "name": "mcp-gate",
-                "version": "0.1.0"
+                "version": env!("CARGO_PKG_VERSION")
             }
         });
 
@@ -982,7 +1417,7 @@ impl UpstreamManager {
                     item.rug_pull_detected = false;
                 }
             }
-            snap.to_health(&managed.name, &managed.config.command)
+            snap.to_health(&managed.name, managed.config.display_target())
         };
 
         let _ = self.events_tx.send(HudEvent::ServerStateChanged { health });
@@ -1032,6 +1467,8 @@ impl UpstreamManager {
             args: vec![],
             env: BTreeMap::new(),
             cwd: None,
+            url: None,
+            headers: BTreeMap::new(),
             enabled: true,
         };
         let managed = Arc::new(ManagedServer::new(server_name.to_string(), cfg));
@@ -1150,6 +1587,8 @@ mod tests {
                 args: vec![],
                 env: BTreeMap::new(),
                 cwd: None,
+                url: None,
+                headers: BTreeMap::new(),
                 enabled: true,
             },
         );
@@ -1160,6 +1599,8 @@ mod tests {
                 args: vec![],
                 env: BTreeMap::new(),
                 cwd: None,
+                url: None,
+                headers: BTreeMap::new(),
                 enabled: false,
             },
         );

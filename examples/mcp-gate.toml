@@ -44,3 +44,11 @@ enabled = false
 
 [servers.github.env]
 GITHUB_PERSONAL_ACCESS_TOKEN = "ghp_replace_with_your_token"
+
+# Example remote Streamable HTTP MCP server:
+# [servers.render]
+# url = "https://mcp.render.com/mcp"
+# enabled = true
+#
+# [servers.render.headers]
+# Authorization = "Bearer rnd_replace_with_your_token"

@@ -74,15 +74,34 @@ pub struct PolicyRule {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpstreamServerConfig {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub command: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
+}
+
+impl UpstreamServerConfig {
+    pub fn normalized_url(&self) -> Option<&str> {
+        self.url.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    pub fn is_http(&self) -> bool {
+        self.normalized_url().is_some()
+    }
+
+    pub fn display_target(&self) -> &str {
+        self.normalized_url().unwrap_or(self.command.as_str())
+    }
 }
 
 fn default_hud_bind() -> String {

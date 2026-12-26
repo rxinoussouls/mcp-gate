@@ -85,6 +85,8 @@ async fn build_harness(approval_timeout_secs: u64) -> TestHarness {
             ],
             env: env_map,
             cwd: None,
+            url: None,
+            headers: BTreeMap::new(),
             enabled: true,
         },
     );
@@ -816,6 +818,8 @@ async fn test_cli_stdio_stdout_hygiene_and_subcommands() {
             ],
             env: env_map,
             cwd: None,
+            url: None,
+            headers: BTreeMap::new(),
             enabled: true,
         },
     );

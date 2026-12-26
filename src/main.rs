@@ -66,7 +66,7 @@ reason = "Destructive, write, or shell tool requires explicit human approval"
 #[command(
     name = "mcp-gate",
     version,
-    about = "MCP stdio proxy with BM25 tool discovery, firewall, and SQLite FTS5 output folding"
+    about = "MCP proxy (stdio + Streamable HTTP) with BM25 tool discovery, firewall, and SQLite FTS5 output folding"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -75,7 +75,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Run the MCP stdio proxy
+    /// Run the MCP proxy (stdio + optional local HUD/HTTP endpoint, or --http-only shared daemon)
     Serve {
         /// Config file path (defaults to ./mcp-gate.toml if present)
         #[arg(long)]
@@ -83,7 +83,10 @@ enum Commands {
         /// Disable the local HTTP HUD
         #[arg(long)]
         no_hud: bool,
-        /// HUD listen address (e.g. 127.0.0.1:4770)
+        /// Run as a shared local Streamable HTTP daemon (/mcp + HUD) without reading stdio
+        #[arg(long)]
+        http_only: bool,
+        /// HTTP listen address for HUD and /mcp (e.g. 127.0.0.1:4770)
         #[arg(long)]
         hud_bind: Option<String>,
         /// SQLite database path
@@ -165,9 +168,10 @@ async fn main() -> Result<()> {
         Commands::Serve {
             config,
             no_hud,
+            http_only,
             hud_bind,
             db,
-        } => cmd_serve(config, no_hud, hud_bind, db).await,
+        } => cmd_serve(config, no_hud, http_only, hud_bind, db).await,
         Commands::Init { output, force } => cmd_init(&output, force),
         Commands::Import { json_path, output } => cmd_import(&json_path, &output),
         Commands::Audit { config, limit } => cmd_audit(config.as_deref(), limit),
@@ -179,11 +183,16 @@ async fn main() -> Result<()> {
 async fn cmd_serve(
     config: Option<PathBuf>,
     no_hud: bool,
+    http_only: bool,
     hud_bind: Option<String>,
     db: Option<PathBuf>,
 ) -> Result<()> {
     // Keep tracing on stderr so stdout remains pure JSON-RPC 2.0.
     init_stderr_tracing();
+
+    if http_only && no_hud {
+        bail!("--http-only cannot be combined with --no-hud");
+    }
 
     let (mut cfg, cfg_path) = load_config_flexible(config.as_deref())?;
     if let Some(bind) = hud_bind {
@@ -216,7 +225,8 @@ async fn cmd_serve(
     );
 
     let mut hud_handle = None;
-    if !cfg.gate.disable_hud {
+    let need_http = http_only || !cfg.gate.disable_hud;
+    if need_http {
         let hud_state = Arc::new(HudState::new(
             Arc::clone(&server),
             Arc::clone(&storage),
@@ -227,9 +237,17 @@ async fn cmd_serve(
         match spawn_hud_with_handle(&cfg.gate.hud_bind, hud_state).await {
             Ok((addr, handle)) => {
                 hud_handle = Some(handle);
-                info!(hud_url = %format!("http://{addr}"), "live HUD listening");
+                info!(
+                    hud_url = %format!("http://{addr}"),
+                    mcp_url = %format!("http://{addr}/mcp"),
+                    "live HUD and /mcp endpoint listening"
+                );
             }
             Err(err) => {
+                if http_only {
+                    upstream.shutdown_all().await;
+                    return Err(err);
+                }
                 warn!(
                     bind = %cfg.gate.hud_bind,
                     error = %err,
@@ -240,6 +258,26 @@ async fn cmd_serve(
     }
 
     let metrics = server.metrics();
+    if http_only {
+        info!(
+            servers = metrics.upstream_servers,
+            tools = metrics.total_upstream_tools,
+            raw_tokens = metrics.est_turn1_tokens_raw,
+            gate_tokens = metrics.est_turn1_tokens_gate,
+            savings_pct = format!("{:.1}%", metrics.est_turn1_savings_pct),
+            "mcp-gate ready in http-only daemon mode (press Ctrl-C to stop)"
+        );
+        let ctrl_c_res = tokio::signal::ctrl_c()
+            .await
+            .context("failed waiting for Ctrl-C shutdown signal");
+        info!("shutdown signal received; stopping upstream servers");
+        if let Some(handle) = hud_handle.take() {
+            handle.abort();
+        }
+        upstream.shutdown_all().await;
+        return ctrl_c_res;
+    }
+
     info!(
         servers = metrics.upstream_servers,
         tools = metrics.total_upstream_tools,
@@ -504,20 +542,40 @@ fn cmd_doctor(config_path: &Path) -> Result<()> {
                 println!("[SKIP] Server '{name}' is disabled");
                 continue;
             }
-            match find_command_in_path(&srv.command) {
-                Some(resolved) => {
-                    println!(
-                        "[OK]   Server '{name}' command found: {}",
-                        resolved.display()
-                    );
+            if let Some(url) = srv.normalized_url() {
+                match reqwest::Url::parse(url) {
+                    Ok(parsed)
+                        if matches!(parsed.scheme(), "http" | "https")
+                            && parsed.host_str().is_some() =>
+                    {
+                        println!("[OK]   Server '{name}' HTTP URL valid: {url}");
+                    }
+                    _ => {
+                        println!(
+                            "[FAIL] Server '{name}' invalid HTTP URL (expected http:// or https://): '{url}'"
+                        );
+                        failures += 1;
+                    }
                 }
-                None => {
-                    println!(
-                        "[FAIL] Server '{name}' command not found in PATH: '{}'",
-                        srv.command
-                    );
-                    failures += 1;
+            } else if !srv.command.trim().is_empty() {
+                match find_command_in_path(&srv.command) {
+                    Some(resolved) => {
+                        println!(
+                            "[OK]   Server '{name}' command found: {}",
+                            resolved.display()
+                        );
+                    }
+                    None => {
+                        println!(
+                            "[FAIL] Server '{name}' command not found in PATH: '{}'",
+                            srv.command
+                        );
+                        failures += 1;
+                    }
                 }
+            } else {
+                println!("[FAIL] Server '{name}' must configure either 'command' or 'url'");
+                failures += 1;
             }
         }
     }

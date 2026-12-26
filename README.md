@@ -1,6 +1,6 @@
 # mcp-gate
 
-A single-binary Rust stdio proxy that sits between an MCP client (Claude Code, Cursor, Claude Desktop) and your upstream MCP servers. Instead of loading every upstream tool schema into turn one and letting huge responses eat the context window, it exposes four meta-tools backed by local BM25 search, SQLite FTS5 folding, and a schema-pinning firewall.
+A single-binary Rust MCP proxy (stdio and Streamable HTTP) that sits between your MCP clients (Claude Code, Cursor, Claude Desktop, Antigravity) and your upstream MCP servers. Instead of loading every upstream tool schema into turn one and letting huge responses eat the context window, it exposes four meta-tools backed by local BM25 search, SQLite FTS5 folding, and a schema-pinning firewall.
 
 ![mcp-gate HUD](docs/hud.png)
 
@@ -44,14 +44,37 @@ Then replace the individual `mcpServers` entries in your editor config with one 
 }
 ```
 
-In `serve` mode, `stdout` emits only newline-delimited JSON-RPC 2.0 frames and all logs go to `stderr`. The local web HUD listens on `http://127.0.0.1:4770` unless you pass `--no-hud`.
+In `serve` mode, `stdout` emits only newline-delimited JSON-RPC 2.0 frames and all logs go to `stderr`. The local web HUD and shared Streamable HTTP endpoint listen on `http://127.0.0.1:4770` (`POST /mcp`) unless you pass `--no-hud`.
+
+### Shared local HTTP daemon
+
+To share one set of upstream servers across multiple IDEs at once, run `mcp-gate` in daemon mode:
+
+```bash
+mcp-gate serve --http-only --config mcp-gate.toml
+```
+
+Then point any MCP client that supports Streamable HTTP at `http://127.0.0.1:4770/mcp`:
+
+```json
+{
+  "mcpServers": {
+    "mcp-gate": {
+      "url": "http://127.0.0.1:4770/mcp"
+    }
+  }
+}
+```
+
+`/mcp` checks loopback `Host` on every request and requires a loopback `Origin` plus `X-MCP-Gate-Token` whenever a browser `Origin` header is present, so local native MCP clients work directly while cross-origin browser CSRF stays blocked.
 
 ## How it works
 
+- **Stdio and Streamable HTTP upstreams**: connects to local stdio child processes (`command` + `args`) and remote Streamable HTTP MCP servers (`url` + optional `headers`, JSON and SSE `text/event-stream` responses, `Mcp-Session-Id` tracking) behind the same firewall and tool index.
 - **BM25 lazy routing**: replaces upstream `tools/list` output with four meta-tools (`gate_find_tools`, `gate_call_tool`, `gate_recall_context`, `gate_status`) so the model pulls schemas only for tools that match its query.
 - **SQLite FTS5 folding**: strips long base64 blobs and splits responses larger than `max_inline_bytes` (default 8 KB) into indexed SQLite chunks, returning a short preview plus a `fold_id` for pagination or full-text search.
 - **Schema-pinning firewall and policy rules**: hashes each tool's description and key-sorted `inputSchema` with SHA-256 on first sight to quarantine silent rug-pull changes, scans schemas and call arguments for hidden Unicode tags, prompt-injection markers, and credential-exfil patterns, and applies ordered `allow` / `ask` / `deny` rules with live HUD approval.
-- **Supervised upstreams**: restarts crashed stdio child processes automatically with capped exponential backoff, and exposes manual per-server restart in the HUD.
+- **Supervised upstreams**: restarts crashed stdio child processes and reconnects expired HTTP sessions automatically with capped exponential backoff, and exposes manual per-server restart in the HUD.
 
 ## Policy config
 
@@ -81,10 +104,10 @@ reason = "Requires approval in the HUD"
 
 ## Current limitations
 
-- **Stdio upstreams only**: remote SSE and Streamable-HTTP MCP servers are not connected directly; wrap them with a local stdio bridge if you need them behind the proxy.
+- **No legacy SSE-only (`/sse`) upstreams**: remote HTTP upstreams must speak MCP Streamable HTTP (JSON-RPC over `POST`, returning JSON or `text/event-stream`). Legacy two-endpoint SSE servers still need a bridge.
 - **Heuristic poisoning scanner**: regex, Unicode-tag, and pattern matching catch known injection tricks, not arbitrary natural-language prompt injection.
 - **Single-user local SQLite**: `mcp-gate.db` is built for one local workstation, not multi-tenant or shared servers.
-- **No OpenAI `/v1` HTTP proxy yet**: `mcp-gate` currently speaks MCP over stdio only.
+- **No OpenAI `/v1` HTTP proxy yet**: `mcp-gate` speaks MCP (stdio and Streamable HTTP `POST /mcp`), not OpenAI chat-completions endpoints.
 - **Static config and HUD-backed approvals**: editing `mcp-gate.toml` requires restarting `mcp-gate serve`, and `ask` rules fail closed on timeout when running with `--no-hud`.
 
 ## License
