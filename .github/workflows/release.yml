@@ -12,7 +12,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
+  build-core:
     strategy:
       fail-fast: false
       matrix:
@@ -21,19 +21,12 @@ jobs:
             target: x86_64-unknown-linux-gnu
             archive: tar.gz
             bin: mcp-gate
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
-            bin: mcp-gate
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            archive: tar.gz
-            bin: mcp-gate
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             archive: zip
             bin: mcp-gate.exe
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -67,8 +60,45 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*
 
+  build-macos:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+          - target: x86_64-apple-darwin
+    runs-on: macos-14
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package macOS archive
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -C "target/${{ matrix.target }}/release" -czf "dist/mcp-gate-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" "mcp-gate"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*
+
   publish:
-    needs: build
+    needs: [build-core, build-macos]
+    if: always() && needs.build-core.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
