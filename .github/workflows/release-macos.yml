@@ -1,0 +1,61 @@
+name: Release (macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach macOS binaries to (e.g. v0.2.1)"
+        required: true
+        type: string
+      runner:
+        description: "macOS runner label"
+        required: true
+        default: macos-latest
+        type: choice
+        options:
+          - macos-latest
+          - macos-15
+          - macos-15-intel
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-attach:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos
+
+      - name: Build macOS release binaries
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+
+      - name: Package macOS archives
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p dist
+          tar -C "target/aarch64-apple-darwin/release" -czf "dist/mcp-gate-${RELEASE_TAG}-aarch64-apple-darwin.tar.gz" "mcp-gate"
+          tar -C "target/x86_64-apple-darwin/release" -czf "dist/mcp-gate-${RELEASE_TAG}-x86_64-apple-darwin.tar.gz" "mcp-gate"
+          (cd dist && shasum -a 256 *.tar.gz > SHA256SUMS-macos)
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: dist/*
