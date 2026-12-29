@@ -61,39 +61,35 @@ jobs:
           path: dist/*
 
   build-macos:
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-          - target: x86_64-apple-darwin
-    runs-on: macos-14
+    runs-on: macos-latest
     continue-on-error: true
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          key: release-macos
 
-      - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+      - name: Build macOS release binaries
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
 
-      - name: Package macOS archive
+      - name: Package macOS archives
         shell: bash
         run: |
           mkdir -p dist
-          tar -C "target/${{ matrix.target }}/release" -czf "dist/mcp-gate-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" "mcp-gate"
+          tar -C "target/aarch64-apple-darwin/release" -czf "dist/mcp-gate-${{ github.ref_name }}-aarch64-apple-darwin.tar.gz" "mcp-gate"
+          tar -C "target/x86_64-apple-darwin/release" -czf "dist/mcp-gate-${{ github.ref_name }}-x86_64-apple-darwin.tar.gz" "mcp-gate"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.target }}
+          name: dist-macos
           path: dist/*
 
   publish:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Fix macOS CI and release workflows after GitHub retired `macos-14` by switching back to `macos-latest` and consolidating `aarch64-apple-darwin` and `x86_64-apple-darwin` release builds onto a single macOS runner.
+
 ## 0.2.0
 
 - Remote Streamable HTTP MCP upstream transport (`url` + `headers` in `[servers.*]`): `POST` JSON-RPC 2.0 with `Mcp-Session-Id` persistence, both `application/json` and `text/event-stream` SSE frame parsing, paginated `tools/list`, and identical SHA-256 schema pinning and poisoning scans.
